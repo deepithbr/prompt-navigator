@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Prompt Advisor
 // @namespace    local.deepith
-// @version      1.6.1
+// @version      1.7.0
 // @description  Reads the prompt you are typing on claude.ai or chatgpt.com and says which model and effort level it needs, when that differs from what you have picked.
 // @author       deepith
 // @copyright    2026 Deepith Kundar. All rights reserved. Personal use only —
@@ -34,7 +34,7 @@
  *   at once, arithmetic to check, a bug to trace. A one-shot transform gains
  *   nothing from thinking, so high effort on it is paid for and thrown away.
  *
- * So "Opus 5.5 at Low" and "Sonnet 5.5 at High" are both sensible answers, to
+ * So "Opus 5.6 at Low" and "Sonnet 5.6 at High" are both sensible answers, to
  * different prompts. The grid in pick() is where the two axes meet.
  *
  * Why this cannot be exact. A prompt shows its task, not its difficulty.
@@ -386,31 +386,34 @@
 
   /*
    * Kind picks the model, depth picks the effort. Checked against Anthropic's
-   * own guidance on 30 Sep 2026 [Claude docs: Effort, Choosing a model,
-   * Prompting Claude Opus 5.5; Claude Help Center: effort settings]:
+   * own guidance on 22 Dec 2026 [Claude docs: Effort, Choosing a model, Models
+   * overview; Claude Help Center: Change the model, effort and thinking
+   * settings]:
    *
-   *   Low "Skips thinking for simple tasks where speed matters most".
-   *   Medium is "the default on Claude Opus 5.5", and Sonnet 5.5's in the apps.
+   *   Low is for "chat, short tool tasks, and simple, high-volume requests" on
+   *   Haiku 5.5, the first Haiku with an effort setting.
+   *   Medium is the API default on Opus 5.6, Sonnet 5.6 and Haiku 5.5, and
+   *   where Anthropic says to start on Opus and Sonnet.
    *   High is for "Complex reasoning, difficult coding problems".
    *   Extra is "designed for long-running coding and agentic tasks", which a
-   *   chat prompt is not, so it is never suggested here. Nor is Max: Anthropic
-   *   says to reserve both "for work where you've measured a quality gain".
-   *   Fable 5.1 is for "Problems you've tested with Opus and it struggled",
-   *   which one prompt cannot show, and on Pro it draws on usage credits.
+   *   chat prompt is not, so it is never suggested here. Nor is Max, which
+   *   Anthropic keeps for work where tests show a gain.
+   *   Fable 5.2 is for work where Opus at Extra or Max "still fall[s] short",
+   *   which one prompt cannot show.
    *
    *              depth 0          1                2               3
-   *   transform  Haiku 4.5        Sonnet · Low     Sonnet · Medium Sonnet · High
+   *   transform  Haiku · Low      Sonnet · Low     Sonnet · Medium Sonnet · High
    *   create     Sonnet · Medium  Sonnet · Medium  Sonnet · High   Opus · High
    *              (Sonnet · Low for brainstorms, rough drafts and short explainers)
    *   handed off, long, hard and critical: Opus · Extra
    *   judgment   Opus · Medium    Opus · Medium    Opus · High     Opus · High
    */
   const GRID = [
-    [['haiku', null], ['sonnet', 0], ['sonnet', 1], ['sonnet', 2]],
+    [['haiku', 0], ['sonnet', 0], ['sonnet', 1], ['sonnet', 2]],
     [['sonnet', 1], ['sonnet', 1], ['sonnet', 2], ['opus', 2]],
     [['opus', 1], ['opus', 1], ['opus', 2], ['opus', 2]],
   ];
-  const NAMES = { haiku: 'Haiku 4.5', sonnet: 'Sonnet 5.5', opus: 'Opus 5.5' };
+  const NAMES = { haiku: 'Haiku 5.5', sonnet: 'Sonnet 5.6', opus: 'Opus 5.6' };
 
   function pick(a) {
     let [model, effort] = GRID[a.kind][a.depth];
@@ -422,13 +425,11 @@
     // A transform on something the reader must get right goes to a model that
     // makes fewer slips, at the lowest effort.
     if (model === 'haiku' && a.stakes) { model = 'sonnet'; effort = 0; }
-    // Haiku's window is 200K tokens [Claude Help Center, context windows on
-    // paid plans]. Leave headroom for the reply.
-    if (model === 'haiku' && a.tokens + (a.threadTokens || 0) > 150000) { model = 'sonnet'; effort = 0; }
+    // No length rule: Haiku 5.5 has a 1M window, five times Haiku 4.5's.
     return { model, effort };
   }
 
-  /* The button reads e.g. "Opus 5.5 High", or "Haiku 4.5" with no effort. */
+  /* The button reads e.g. "Opus 5.6 Medium", or "Haiku 4.5" with no effort. */
   function claudeCurrent() {
     const b = document.querySelector('[data-testid="model-selector-dropdown"]');
     return b ? parseClaudeLabel(b.textContent || '') : null;
@@ -461,11 +462,11 @@
     else if (want.effort != null && we > ce && a.depth >= 2) dir = 1;
     if (!dir) return { agree: true, cur: cur.label };
     const label = NAMES[want.model] + (want.effort == null ? '' : ' · ' + EFFORTS[want.effort]);
-    // "Tuning effort is often a better lever than switching models" [Claude
-    // docs, Choosing a model]. So a step down in model also names the same
-    // step down in effort on the model you already have. Haiku has no effort.
+    // "Tuning effort often works better than switching models" [Claude docs,
+    // Choosing a model]. So a step down in model also names the same step down
+    // in effort on the model you already have.
     let alt = null;
-    if (cm > wm && cur.family !== 'haiku') {
+    if (cm > wm) {
       const name = cur.family[0].toUpperCase() + cur.family.slice(1) + (cur.version ? ' ' + cur.version : '');
       const e = want.effort == null ? 0 : want.effort;
       if (cur.effort == null || e < cur.effort) alt = name + ' · ' + EFFORTS[e];
@@ -633,17 +634,17 @@
 
   /*
    * What an effort step is for, in the makers' words, for the hover card.
-   * [Claude docs: Effort, Steering thinking; Claude Help Center: Change the
-   * model, effort and thinking settings; OpenAI Help Center: GPT-5.6 Sol;
-   * OpenAI: Codex models. All read 30 Sep 2026.]
+   * [Claude docs: Effort; Claude Help Center: Change the model, effort and
+   * thinking settings, both read 22 Dec 2026. OpenAI Help Center: GPT-5.6 Sol;
+   * OpenAI: Codex models, both read 30 Sep 2026.]
    */
   const EFFORT_NOTES = {
     claude: {
-      low: 'Low skips thinking for simple tasks where speed matters most, and stretches your usage furthest.',
-      medium: 'Medium is the default on Opus 5.5, and on Sonnet 5.5 in the apps. It may skip thinking for simple queries.',
+      low: 'Low is the fastest and cheapest step. It suits simple, routine tasks and stretches your usage furthest.',
+      medium: 'Medium is where Anthropic says to start on Opus 5.6 and Sonnet 5.6. It works well for routine tasks.',
       high: 'High gives deep reasoning on complex tasks. Anthropic calls it the best overall balance of quality and speed.',
       extra: 'Extra is designed for long-running work, such as a long critical job you hand off and leave to run.',
-      max: 'Max is the most thorough and uses your limits fastest. Anthropic reserves it for work where it has measured a gain.',
+      max: 'Max is the most thorough and uses your limits fastest. Anthropic says to use it only where tests show a gain.',
     },
     chat: {
       instant: 'Instant gives fast responses for everyday questions.',
@@ -661,7 +662,7 @@
   };
   function effortNote(site, label, work) {
     const t = String(label || '').toLowerCase();
-    if (site === 'claude' && /haiku/.test(t)) return 'Haiku 4.5 has no effort setting.';
+    if (site === 'claude' && /haiku 4/.test(t)) return 'Haiku 4.5 has no effort setting.';
     // OpenAI names a starting step per Work model, which is not the same as
     // that step's general meaning.
     if (work && /luna/.test(t) && /\bhigh\b/.test(t) && !/extra high/.test(t)) {
@@ -938,7 +939,7 @@
     }
     const p = document.createElement('p');
     p.textContent = (SITE === 'claude'
-      ? 'Per token, Opus 5.5 costs twice Sonnet 5.5 and four times Haiku 4.5 on the API. '
+      ? 'Per token, Opus 5.6 costs twice Sonnet 5.6 and 40 times Haiku 5.5 on the API, or 8 times once a Haiku prompt passes 100K tokens. '
       : '')
       + 'Read from the words only, so it cannot see how hard the thread behind them is. '
       + (existingThread() ? "Changing model or effort mid-thread rereads the thread without the cache, per Claude's prompt caching docs. " : '')

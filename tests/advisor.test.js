@@ -12,13 +12,13 @@ const { audit, pick, NAMES, EFFORTS, inherit, handoffWhy, longThreadDepth, workP
   + workSrc + '\nreturn { audit, pick, NAMES, EFFORTS, inherit, handoffWhy, longThreadDepth, workPick, GPT_MODELS };')();
 
 const cases = [
-  // [prompt, expected model, expected effort or null]
-  ['Fix the typos in this paragraph: Teh students will recieve there marks on monday.', 'haiku', null],
-  ['Summarise this circular in three bullet points for the staff group.', 'haiku', null],
-  ['Translate this notice into Kannada.', 'haiku', null],
-  ['Make this email more formal.', 'haiku', null],
+  // [prompt, expected model, expected effort]
+  ['Fix the typos in this paragraph: Teh students will recieve there marks on monday.', 'haiku', 0],
+  ['Summarise this circular in three bullet points for the staff group.', 'haiku', 0],
+  ['Translate this notice into Kannada.', 'haiku', 0],
+  ['Make this email more formal.', 'haiku', 0],
   ['Fix the typos in the fee notice before it goes to parents.', 'sonnet', 0],
-  ['What is a credit hour?', 'haiku', null],
+  ['What is a credit hour?', 'haiku', 0],
   ['Write a lesson plan for a 50 minute session on photosynthesis for class 8.', 'sonnet', 1],
   ['Draft a question paper for BCA semester 3 data structures. It must have exactly 5 units, each unit must carry 14 marks, no more than 2 questions per unit can be numerical, and every question must map to a course outcome.', 'sonnet', 1],
   ['Should we raise the BCA fee to 1.2 lakh next year?', 'opus', 1],
@@ -27,10 +27,10 @@ const cases = [
   ['Calculate the break-even enrolment for the new programme if fixed costs are 42 lakh, the fee is 1.1 lakh, and each student must be allocated at least 2 lab hours, with scenarios for 40, 60 and 80 students, and a sensitivity check on the fee.', 'sonnet', 2],
   ['Design the timetable for 6 sections and 14 faculty. Each faculty must teach at most 18 hours, no section can have more than 2 labs a day, labs must be in the afternoon, and every section needs exactly 1 free period daily. Check all combinations for clashes.', 'opus', 2],
   ['Should we move to a trimester system? Weigh the trade-offs for placements, faculty load and accreditation, and forecast the cost over 3 years across every scenario.', 'opus', 2],
-  ['now do the same for sem 4', 'haiku', null],
+  ['now do the same for sem 4', 'haiku', 0],
   ['Brainstorm 10 names for the college fest.', 'sonnet', 0],
   ['Explain how prompt caching works.', 'sonnet', 0],
-  ['Convert this table into CSV.', 'haiku', null],
+  ['Convert this table into CSV.', 'haiku', 0],
   ['Explain the pros and cons of Python and Java for a first-year course.', 'sonnet', 0],
   ['What are the trade-offs for us in moving the BCA to Aloysius timings?', 'opus', 1],
   ['Write a mobile phone policy for students.', 'sonnet', 1],
@@ -39,7 +39,7 @@ const cases = [
   ['Give me a rough outline for tomorrow\'s assembly speech on exam stress.', 'sonnet', 0],
   ['Fact-check these figures before the fee circular goes to parents.', 'sonnet', 2],
   ['Do the full research report on our placement data across all three years, end to end. I will be away, so do not ask me questions. It goes to the board on Monday, so it is critical.', 'opus', 3],
-  ['hi', 'haiku', null],
+  ['hi', 'haiku', 0],
   ['Shud we follow this in our current CI for outputs..', 'opus', 1],
 ];
 
@@ -60,7 +60,7 @@ const threads = [
   [[PAPER], 'now do the same for sem 4', 'sonnet', 1],
   [[PAPER, 'yes go ahead'], 'same for sem 5 as well', 'sonnet', 1],
   [[FEE], 'ok, and the MCA fee too?', 'opus', 1],
-  [[FEE], 'Make this email more formal: hi all, lab shut tomorrow', 'haiku', null],
+  [[FEE], 'Make this email more formal: hi all, lab shut tomorrow', 'haiku', 0],
 ];
 console.log('');
 for (const [asked, p, m, e] of threads) {
@@ -131,6 +131,50 @@ for (const [p, want] of work) {
   const ok = got === want;
   if (!ok) fail++;
   console.log((ok ? 'ok   ' : 'FAIL ') + got.padEnd(22) + ' ' + p.slice(0, 68));
+}
+// The model button against the pick, and the note on the hover card.
+const { claudeAdvice, parseClaudeLabel, effortNote } = new Function(
+  'const CONFIG = { rereadTokens: 20000 };\n' + src.slice(from, src.lastIndexOf('/*', src.indexOf('   * The page')))
+  + '\nreturn { claudeAdvice, parseClaudeLabel, effortNote };')();
+const TR = 'Translate this notice into Kannada.', LP = cases[6][0];
+const buttons = [
+  // [button, prompt, expected label or 'agree', expected same-model alternative]
+  ['Haiku 5.5 Low', TR, 'agree'],
+  ['Haiku 5.5 Medium', TR, 'Haiku 5.5 · Low', null],
+  ['Haiku 4.5', TR, 'agree'],
+  ['Haiku 5.5 Medium', LP, 'Sonnet 5.6 · Medium', null],
+  ['Model: Opus 5.6 Medium', TR, 'Haiku 5.5 · Low', 'Opus 5.6 · Low'],
+  ['Opus 5.6 Medium', LP, 'Sonnet 5.6 · Medium', null],
+  ['Sonnet 5.6 Medium', LP, 'agree'],
+  ['Fable 5.2 High', FEE, 'Opus 5.6 · Medium', 'Fable 5.2 · Medium'],
+];
+console.log('');
+for (const [b, p, want, alt] of buttons) {
+  const r = claudeAdvice(audit(p, {}), parseClaudeLabel(b));
+  const got = r.agree ? 'agree' : r.label;
+  const ok = got === want && (r.agree || r.alt === alt);
+  if (!ok) fail++;
+  console.log((ok ? 'ok   ' : 'FAIL ') + b.padEnd(24) + got + (r.alt ? ', or ' + r.alt : ''));
+}
+{
+  // A long thread no longer rules Haiku out, and only Haiku 4.5 lacks effort.
+  const long = pick({ ...audit(TR, {}), threadTokens: 400000 });
+  const ok = long.model === 'haiku' && /no effort/.test(effortNote('claude', 'Haiku 4.5'))
+    && /^Low/.test(effortNote('claude', 'Haiku 5.5 · Low'));
+  if (!ok) fail++;
+  console.log((ok ? 'ok   ' : 'FAIL ') + 'Haiku on a long thread, and its effort notes');
+}
+// Every model the advisor names is one the navigator knows the window of.
+{
+  const nav = fs.readFileSync(path.join(__dirname, '..', 'claude-prompt-navigator.user.js'), 'utf8');
+  const table = (n) => new Function('return ' + nav.match(new RegExp('const ' + n + ' = (\\{[^}]*\\})'))[1])();
+  const win = table('CONTEXT_WINDOWS'), lab = table('MODEL_LABELS');
+  for (const name of [...Object.values(NAMES), 'Fable 5.2']) {
+    const id = 'claude-' + name.toLowerCase().replace(/[ .]/g, '-');
+    const ok = win[id] === (/sonnet/.test(id) ? 500000 : 1000000) && lab[id] === name;
+    if (!ok) fail++;
+    console.log((ok ? 'ok   ' : 'FAIL ') + id);
+  }
 }
 console.log(fail ? `\n${fail} failed` : '\nall passed');
 process.exit(fail ? 1 : 0);

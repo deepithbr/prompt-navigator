@@ -404,7 +404,7 @@ class AdvisorContext : ApplicationContext
         return "";
     }
 
-    // The model button: "Model: Opus 5.5 High" in Claude, "GPT-5.6 Sol Medium"
+    // The model button: "Model: Opus 5.6 High" in Claude, "GPT-5.6 Sol Medium"
     // in ChatGPT. Found once per window and re-read by name after that.
     static AutomationElement FindButton(AutomationElement win, string app)
     {
@@ -539,8 +539,8 @@ class AdvisorContext : ApplicationContext
         if (text == SafeBoxName().Trim()) text = "";
         string label = NameOf(ref button);
         // The Claude app's Code tab shows effort on its own button beside the
-        // model, "Model: Opus 5.5" and "Effort: High". Its Chat tab puts both
-        // on one, "Model: Opus 5.5 High". Append only what is missing.
+        // model, "Model: Opus 5.6" and "Effort: High". Its Chat tab puts both
+        // on one, "Model: Opus 5.6 High". Append only what is missing.
         string e = NameOf(ref effortButton);
         if (app == "claude" && e.StartsWith("Effort:", StringComparison.OrdinalIgnoreCase)
             && !System.Text.RegularExpressions.Regex.IsMatch(label, @"\b(low|medium|high|extra|max)\b",

@@ -7,7 +7,7 @@
 // desktop ones too.
 //
 // Protocol: one JSON object per line on stdin, one per line on stdout.
-//   in   { "app": "claude" | "chatgpt", "text": "...", "button": "Model: Opus 5.5 High",
+//   in   { "app": "claude" | "chatgpt", "text": "...", "button": "Model: Opus 5.6 High",
 //          "mode": "chat" | "work" }   (ChatGPT only: Codex and Work use one ladder)
 //   out  { "show": true, "tone": "down" | "up" | "ok", "label": "...", "verb": "...",
 //          "why": "...", "cur": "...", "detail": "..." }
@@ -75,7 +75,7 @@ function answer(req) {
     'Reasoning: ' + DEPTH[a.depth] + '. ' + a.depthWhy.join(', '),
     'Size: ~' + a.tokens + ' tokens typed',
     effortLine(req.app, adv),
-    adv.alt ? 'Or ' + adv.alt + ' on the model you have. Anthropic says tuning effort is often a better lever than switching models.' : '',
+    adv.alt ? 'Or ' + adv.alt + ' on the model you have. Anthropic says tuning effort often works better than switching models.' : '',
     req.app === 'claude' && cur.effort == null
       ? 'Your effort is not shown on this button, so only the model is compared.' : '',
   ].filter(Boolean).join('\n');
@@ -95,10 +95,12 @@ function answer(req) {
 
 if (process.argv.includes('--selftest')) {
   const cases = [
-    { app: 'claude', button: 'Model: Opus 5.5 High', text: 'Make this email more formal: hi all, lab shut tomorrow' },
-    { app: 'claude', button: 'Model: Opus 5.5', text: 'Write a lesson plan for a 50 minute session on photosynthesis for class 8.' },
-    { app: 'claude', button: 'Model: Opus 5.5 Medium', text: 'Write a lesson plan for a 50 minute session on photosynthesis for class 8.' },
-    { app: 'claude', button: 'Model: Opus 5.5 High', text: 'Should we move the BCA to a trimester system? Weigh the trade-offs and forecast every scenario.' },
+    { app: 'claude', button: 'Model: Opus 5.6 High', text: 'Make this email more formal: hi all, lab shut tomorrow' },
+    { app: 'claude', button: 'Model: Opus 5.6', text: 'Write a lesson plan for a 50 minute session on photosynthesis for class 8.' },
+    { app: 'claude', button: 'Model: Haiku 5.5 Medium', text: 'Translate this notice into Kannada.' },
+    { app: 'claude', button: 'Model: Haiku 4.5', text: 'Translate this notice into Kannada.' },
+    { app: 'claude', button: 'Model: Opus 5.6 Medium', text: 'Write a lesson plan for a 50 minute session on photosynthesis for class 8.' },
+    { app: 'claude', button: 'Model: Opus 5.6 High', text: 'Should we move the BCA to a trimester system? Weigh the trade-offs and forecast every scenario.' },
     { app: 'chatgpt', button: 'GPT-5.6 Sol Medium', text: 'Fix the typos in this paragraph: Teh students will recieve there marks on monday.' },
     { app: 'chatgpt', button: 'GPT-5.6 Sol Medium', text: 'i need a strategy for marketing a product..let me know how to do it' },
     { app: 'chatgpt', button: 'GPT-6 Astra Light', text: 'i need a strategy for marketing a product..let me know how to do it' },

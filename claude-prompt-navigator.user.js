@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Claude Prompt Navigator
 // @namespace    local.deepith
-// @version      3.15.0
+// @version      3.16.0
 // @description  Lists every question you asked in a Claude chat, first to last, and jumps to them. Reads the full list from Claude's own conversation API, so it is not limited to the handful of messages the page keeps loaded. On Cowork it reads the session event log for the same complete list, and shows the files that session produced.
 // @author       deepith
 // @copyright    2026 Deepith Kundar. All rights reserved. Personal use only —
@@ -71,20 +71,28 @@
    */
   /*
    * Chat windows, per the Claude Help Center article "How large is the context
-   * window on paid Claude plans?", checked 26 Sep 2026. These are the chat
+   * window on paid Claude plans?", checked 22 Dec 2026. These are the chat
    * figures. Code and Cowork give some models more, and Cowork reports its own
    * window in the session log, so Cowork never reads this table.
+   *
+   * Sonnet 5.6 and 5.5 are 1M in plain chat but 500K where chat and Cowork are
+   * combined in the account. The page does not say which one this is, so they
+   * carry the smaller figure, the harmless direction to be wrong in.
    *
    * Keys are exact model IDs. A model missing here falls to
    * CONFIG.contextLimitTokens, which the article gives as the default for
    * everything it does not list.
    */
   const CONTEXT_WINDOWS = {
+    'claude-fable-5-2': 1000000,
+    'claude-opus-5-6': 1000000,
+    'claude-sonnet-5-6': 500000,
+    'claude-haiku-5-5': 1000000,
     'claude-fable-5-1': 1000000,
     'claude-opus-5-5': 1000000,
     'claude-opus-5': 1000000,
     'claude-sonnet-5': 1000000,
-    'claude-sonnet-5-5': 1000000,
+    'claude-sonnet-5-5': 500000,
     'claude-fable-5': 500000,
     'claude-opus-4-8': 500000,
     'claude-opus-4-7': 500000,
@@ -95,6 +103,10 @@
 
   /* Short names, so the header reads as a label rather than an id. */
   const MODEL_LABELS = {
+    'claude-fable-5-2': 'Fable 5.2',
+    'claude-opus-5-6': 'Opus 5.6',
+    'claude-sonnet-5-6': 'Sonnet 5.6',
+    'claude-haiku-5-5': 'Haiku 5.5',
     'claude-fable-5-1': 'Fable 5.1',
     'claude-opus-5-5': 'Opus 5.5',
     'claude-sonnet-5-5': 'Sonnet 5.5',
