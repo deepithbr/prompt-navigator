@@ -34,7 +34,7 @@ Works as a Chrome extension or as two Tampermonkey userscripts. The files are th
 
 **On both sites, as you type**
 
-- One line above the text box when the model or effort you picked is heavier or lighter than the prompt needs, such as **Sonnet 5.5 · Medium would do this**. Hover it for the audit behind the call
+- One line above the text box when the model or effort you picked is heavier or lighter than the prompt needs, such as **Sonnet 5.6 · Medium would do this**. Hover it for the audit behind the call
 - A dim "High fits this" line when your pick already fits, so a quiet hint never has to mean either "agreed" or "not working"
 - In an existing thread, a follow-up such as "now do the same for sem 4" is judged by the question it follows, because its difficulty lives in the thread, not in its own words
 - As the thread grows it weighs the thread too. A new task on a long thread, any switch of model or effort on a thread past about 20K tokens, and every prompt near compaction get a suggestion to move to a new chat, with a **Summarise** button that puts a short handover request in the box and keeps your prompt at the end. A follow-up on a long thread gets a one-time "wrap up soon". Work that draws on the whole thread, such as "consolidate everything above", stays in the thread and gets a step more effort instead
@@ -44,15 +44,15 @@ It scores each prompt on two separate axes, because model and effort buy differe
 
 | | One shot | Some steps | Many steps | Hard |
 |---|---|---|---|---|
-| **Transform** (rewrite, summarise, translate, extract) | Haiku 4.5 | Sonnet 5.5 · Low | Sonnet 5.5 · Medium | Sonnet 5.5 · High |
-| **Create or analyse** (write, explain, code, plan) | Sonnet 5.5 · Medium, or Low for brainstorms, rough drafts and short explainers | Sonnet 5.5 · Medium | Sonnet 5.5 · High | Opus 5.5 · High |
-| **Judgment** (should we, trade-offs, critique, strategy) | Opus 5.5 · Medium | Opus 5.5 · Medium | Opus 5.5 · High | Opus 5.5 · High |
+| **Transform** (rewrite, summarise, translate, extract) | Haiku 5.5 · Low | Sonnet 5.6 · Low | Sonnet 5.6 · Medium | Sonnet 5.6 · High |
+| **Create or analyse** (write, explain, code, plan) | Sonnet 5.6 · Medium, or Low for brainstorms, rough drafts and short explainers | Sonnet 5.6 · Medium | Sonnet 5.6 · High | Opus 5.6 · High |
+| **Judgment** (should we, trade-offs, critique, strategy) | Opus 5.6 · Medium | Opus 5.6 · Medium | Opus 5.6 · High | Opus 5.6 · High |
 
-The grid follows Anthropic's own guidance, checked on 30 September 2026. Medium is the default on Opus 5.5, and on Sonnet 5.5 in the apps. High is for complex reasoning. Extra is described as "designed for long-running coding and agentic tasks", which a chat prompt is not, so it is not suggested, and neither is Max. When the hint suggests a smaller model, the hover card also names the same step down in effort on the model you already have, because Anthropic says "tuning effort is often a better lever than switching models".
+The grid follows Anthropic's own guidance, checked on 22 December 2026. Low on Haiku 5.5 is for simple, high-volume requests. Medium is where Anthropic says to start on Opus 5.6 and Sonnet 5.6. High is for complex reasoning. Extra is described as "designed for long-running coding and agentic tasks", which a chat prompt is not, so it is not suggested, and neither is Max. When the hint suggests a smaller model, the hover card also names the same step down in effort on the model you already have, because Anthropic says "tuning effort often works better than switching models".
 
 Three refinements come from Ben AI's Effort Optimizer, a Claude Code mod whose four questions line up with Anthropic's guidance. Work meant to go back and forth, such as brainstorms, rough drafts, outlines and quick tweaks, stays at Low. A check where a missed error would cost money, a client or trust, such as fact-checking figures before a fee circular goes out or reviewing a contract for exposure, goes to High. Rules to follow are not reasoning to do, so a format with many rules ("exactly 5 units, 14 marks each") stays at Medium, and constraints only push effort higher when they meet a calculation or a schedule, where they can clash. The one place Extra is suggested is a long, hard and critical job handed off to run alone, which needs all three signs at once: a handoff ("end to end", "don't ask me questions"), something critical riding on it, and real size or difficulty.
 
-Stakes move a prompt in the direction its errors come from. On writing or analysis about fees, contracts, hiring or accreditation the model goes up, because a wrong call there is a judgment error. On a calculation about the same things the effort goes up instead, because a wrong sum is a slipped step, and a bigger model doesn't prevent that. Max effort and Fable 5.1 are never suggested. The picker itself warns that Max costs 5.5 times or more. Anthropic points to Fable 5.1 for problems Opus has already struggled with, which a single prompt cannot show, and on Pro it draws on usage credits.
+Stakes move a prompt in the direction its errors come from. On writing or analysis about fees, contracts, hiring or accreditation the model goes up, because a wrong call there is a judgment error. On a calculation about the same things the effort goes up instead, because a wrong sum is a slipped step, and a bigger model doesn't prevent that. Max effort and Fable 5.2 are never suggested. Anthropic points to Fable 5.2 for work where Opus still falls short at its highest effort, which a single prompt cannot show.
 
 Why a switch on a big thread becomes "move to a new chat": changing model or effort mid-thread makes the next reply reread the whole thread without the prompt cache, per Claude's prompt caching docs. Past a modest size, a 400-word handover in a fresh chat is cheaper than that reread.
 
