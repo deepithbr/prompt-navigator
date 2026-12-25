@@ -9,10 +9,11 @@ export type CodexView = { fiveHour: CodexWindow | null; week: CodexWindow | null
 // Shaped is the engine's own, in scope inside its module.
 declare module 'claude-code' {
   interface PluginState {
-    // view: what the ring shows. besideCache: the cache-clock mod shows its
-    // one collapsed line, so the ring sits at that line's right end instead
-    // of taking a row of its own. replied: a turn has ended this session,
-    // which cache-clock waits for before it draws.
-    'codex-limits': { view: Shaped<CodexView>; besideCache: boolean; replied: boolean }
+    // view: what the ring shows. besideCache: the cache-clock mod is set to its
+    // one collapsed line, so once that line is drawn the ring sits at its right
+    // end instead of taking a row of its own.
+    'codex-limits': { view: Shaped<CodexView>; besideCache: boolean }
+    // cache-clock's own, read only: when the last reply ended, 0 before one.
+    'cache-clock': { clock: { lastEnd: number } | null }
   }
 }
