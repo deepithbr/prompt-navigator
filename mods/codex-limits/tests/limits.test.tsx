@@ -23,7 +23,8 @@ const FILES: Record<string, string> = {
   [`${ROOT}/2026/11/16/rollout-b.jsonl`]: [reading(30, 20), reading(36, 26), '{"type":"msg","text":"half writ'].join('\n'),
 }
 
-function codexFolder(on: On) {
+type Range = { offset?: number; length?: number }
+function codexFolder(on: On, big?: { size: number; tail: (range: Range) => string }) {
   // The engine hands Windows paths over with backslashes.
   const norm = (p: string) => p.split('\\').join('/')
   on('fs.list', (_, e) => {
@@ -34,12 +35,14 @@ function codexFolder(on: On) {
       return {
         value: [
           { name: 'rollout-a.jsonl', kind: 'file' as const, size: 100, mtimeMs: 1, isLink: false },
-          { name: 'rollout-b.jsonl', kind: 'file' as const, size: 200, mtimeMs: 2, isLink: false },
+          { name: 'rollout-b.jsonl', kind: 'file' as const, size: big?.size ?? 200, mtimeMs: 2, isLink: false },
         ],
       }
     return { value: [] }
   })
-  on('fs.read', (_, e) => ({ value: FILES[norm(e.path)] ?? '' }))
+  on('fs.read', (_, e) => ({
+    value: big && e.path.endsWith('rollout-b.jsonl') ? big.tail(e) : (FILES[norm(e.path)] ?? ''),
+  }))
 }
 
 const BAND = {
@@ -64,16 +67,46 @@ test('the desktop app gets a ring at the right, with the limits on hover', async
   // Both rings drawn, in the green that means there is room.
   expect(String(svg?.props.source).split('#5DCAA5').length - 1).toBe(2)
 
-  // The overlay is the ring's own tooltip, so it floats and moves nothing:
-  // drawn in a frame, and nothing hidden in the band to grow it.
-  expect(svg?.props.isInteractive).toBe(true)
-  expect((await ui.findAll({ type: 'Box' })).some(b => b.props.display === 'none')).toBe(false)
-  // 36% of a 24-block bar is 9 blocks filled.
-  const tip =
-    'Codex usage limits\n\n' +
-    '5-hour limit  ·  36%\n' + '█'.repeat(9) + '░'.repeat(15) + '\nResets in 2h 05m\n\n' +
-    'Weekly  ·  26%\n' + '█'.repeat(6) + '░'.repeat(18) + '\nResets in 3d 20h'
-  expect(String(svg?.props.source)).toContain(`<title>${tip}</title>`)
+  // No app tooltip: it drops line breaks and mangles block characters.
+  expect(String(svg?.props.source)).not.toContain('<title>')
+  // The app floats a card out of the band only when it is hidden, absolute and
+  // shown by a hover with no scope, inside a Box with a key.
+  const boxes = await ui.findAll({ type: 'Box' })
+  const card = boxes.find(b => b.props.display === 'none')
+  expect(card?.props.position).toBe('absolute')
+  expect(boxes.some(b => b.props.key === 'codex-ring' || b.key === 'codex-ring')).toBe(true)
+  expect(JSON.stringify(boxes)).not.toContain('scope')
+  // It is text, which the app never scales down; the ring is the only picture.
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(1)
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(texts.map(t => t.text)).toEqual([
+    'Codex usage', '5-hour limit', '36%', 'Resets in 2h 05m', 'Weekly limit', '26%', 'Resets in 3d 20h',
+  ])
+  expect(texts.filter(t => t.props.size === 'body').map(t => t.text)).toEqual(['36%', '26%'])
+  expect((await ui.findAll({ type: 'Box' })).map(b => b.props.width)).toEqual(expect.arrayContaining(['36%', '26%']))
+  await ui.unmount()
+})
+
+test('a session file past the 4 MiB one read may hold still gives its reading', async ($, on) => {
+  const SIZE = 12 * 1024 * 1024
+  let asked: Range = {}
+  mock.env(on, { USERPROFILE: 'C:/Users/me' })
+  mock.clock(on, { now: NOW_S * 1000 })
+  codexFolder(on, {
+    size: SIZE,
+    tail: ({ offset, length }) => {
+      asked = { offset, length }
+      // The tail starts partway through a line.
+      return 'cut line"}\n' + reading(43, 67) + '\n'
+    },
+  })
+  on('ui.status', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Svg' }))?.props.alt).toContain('5-hour: 43% used')
+  expect(asked).toEqual({ offset: SIZE - 1024 * 1024, length: 1024 * 1024 })
   await ui.unmount()
 })
 
@@ -127,10 +160,11 @@ test('no Codex on this PC: nothing is drawn', async ($, on) => {
 
 // cache-clock turned on in settings, and its switches as given; a turn has
 // already ended this session.
-function cacheClock(on: On, switches: Record<string, boolean>) {
+// `lastEnd` is when cache-clock saw a reply end; null, it has seen none.
+function cacheClock(on: On, switches: Record<string, boolean>, lastEnd: number | null = NOW_S * 1000) {
   FILES['C:/Users/me/.claude/settings.json'] = JSON.stringify({ enabledPlugins: { 'cache-clock@benai-mods-win': true } })
   FILES['C:/Users/me/.claude/mods/switches.json'] = JSON.stringify(switches)
-  on('state.get', (_, e, next) => (e.key === 'replied' ? { value: { value: true, version: 1 } } : next(e)))
+  on('state.get', (_, e, next) => (e.plugin === 'cache-clock' && e.key === 'clock' ? { value: { value: lastEnd === null ? undefined : { lastEnd }, version: 1 } } : next(e)))
 }
 
 // Stands for cache-clock beneath this mod: its folded line, ▾ at the end;
@@ -160,22 +194,20 @@ test('cache-clock folded to one line: this mod draws no row of its own', async (
   await own.unmount()
 })
 
-test('reloaded partway through a conversation, the ring still finds the line', async ($, on) => {
+test('an old chat after a restart: no cache line yet, so the ring keeps its own row', async ($, on) => {
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
   mock.clock(on, { now: NOW_S * 1000 })
   codexFolder(on)
-  FILES['C:/Users/me/.claude/settings.json'] = JSON.stringify({ enabledPlugins: { 'cache-clock@benai-mods-win': true } })
-  FILES['C:/Users/me/.claude/mods/switches.json'] = '{}'
-  // No turn has ended since this code loaded, but the session holds 752k tokens.
+  // The chat holds 752k tokens, but cache-clock has seen no reply end since.
+  cacheClock(on, {}, null)
   on('session.usage', () => ({ value: { context: { tokens: 752_000, window: 1_000_000 } } as never }))
-  cacheLine(on)
   on('ui.status', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  // It counts as replied, so it steps aside for cache-clock's line.
   const own = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await own.find({ type: 'Svg' })).toBeUndefined()
+  expect(await own.find({ type: 'Svg' })).toBeDefined()
+  expect((await own.findAll({ type: 'Box' }))[0]?.props.alignItems).toBe('flex-end')
   await own.unmount()
 })
 

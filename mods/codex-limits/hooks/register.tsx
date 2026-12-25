@@ -19,15 +19,18 @@ type Rollout = { path: string; mtimeMs: number; size: number }
 // stored, which outlives a reload.
 const shown = atom({ plugin: 'codex-limits', key: 'view' } as const, null as CodexView, { shape: 'view-1' })
 const besideCache = atom({ plugin: 'codex-limits', key: 'besideCache' } as const, false)
-const replied = atom({ plugin: 'codex-limits', key: 'replied' } as const, false)
+// cache-clock's own clock: absent until a reply has ended in this session, and
+// again after the app restarts. Until then it draws no line to ride on.
+const cacheTime = { plugin: 'cache-clock', key: 'clock' } as const
 
 const EVERY_MS = 60_000
-// Files bigger than this are skipped: a read is held to 4 MiB.
-const MAX_BYTES = 4 * 1024 * 1024 - 1
+// Only this much of a file's end is read. The reading wanted is the last one,
+// and whole files run past the 4 MiB one read may hold.
+const TAIL_BYTES = 1024 * 1024
 // How many of the newest files to look through for a reading.
-const LOOK_BACK = 6
+const LOOK_BACK = 10
 // The ring's size on screen, in CSS pixels.
-const RING_PX = 20
+const RING_PX = 24
 
 // The numbered folders in a folder, highest first.
 async function numberedDirs($: EngineInterface, path: string): Promise<string[]> {
@@ -114,20 +117,6 @@ export function words(view: NonNullable<CodexView>): string {
   return ['Codex usage', line('5-hour', view.fiveHour), line('Weekly', view.week)].join('\n')
 }
 
-// The overlay on hover: the app's own tooltip, which floats over the window
-// and moves nothing. Each limit gets its name and percentage, a filling bar
-// and its reset, as Claude's own usage card lays them out.
-const BAR_BLOCKS = 24
-export function overlay(view: NonNullable<CodexView>): string {
-  const block = (name: string, w: CodexWindow | null) => {
-    if (!w) return [`${name}`, 'No reading yet']
-    const lit = w.used <= 0 ? 0 : Math.max(1, Math.round((Math.min(100, w.used) / 100) * BAR_BLOCKS))
-    const reset = w.resets ? w.resets[0]!.toUpperCase() + w.resets.slice(1) : ''
-    return [`${name}  ·  ${w.used}%`, '█'.repeat(lit) + '░'.repeat(BAR_BLOCKS - lit), reset].filter(Boolean)
-  }
-  return ['Codex usage limits', '', ...block('5-hour limit', view.fiveHour), '', ...block('Weekly', view.week)].join('\n')
-}
-
 // Green while there is room, amber past 70%, red past 90%.
 function tone(used: number): string {
   return used >= 90 ? '#E24B4A' : used >= 70 ? '#EF9F27' : '#5DCAA5'
@@ -143,16 +132,12 @@ function arc(r: number, used: number, width: number): string {
   )
 }
 
-// The ring: the 5-hour limit outside, the week inside, and the overlay as
-// its tooltip. Escaped for the markup.
+// The ring: the 5-hour limit outside, the week inside.
 export function ring(view: NonNullable<CodexView>): string {
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${RING_PX}" height="${RING_PX}">` +
-    `<title>${esc(overlay(view))}</title>` +
     arc(9.5, view.fiveHour?.used ?? 0, 3) +
     arc(4.5, view.week?.used ?? 0, 3) +
-    `<rect width="24" height="24" fill="transparent"/>` +
     `</svg>`
   )
 }
@@ -163,9 +148,8 @@ async function refresh($: EngineInterface): Promise<void> {
   const home = own ?? `${profile}/.codex`
   let limits: Limits | undefined
   for (const f of await newestFiles($, `${home}/sessions`)) {
-    if (f.size > MAX_BYTES) continue
-    const text = await $.fs.read(f.path).catch(() => '')
-    limits = typeof text === 'string' ? lastLimits(text) : undefined
+    const offset = Math.max(0, f.size - TAIL_BYTES)
+    limits = lastLimits(await $.fs.read(f.path, { offset, length: TAIL_BYTES }).catch(() => ''))
     if (limits) break
   }
   const view = viewOf(limits, (await $.clock.now()) / 1000)
@@ -182,9 +166,9 @@ async function readJson($: EngineInterface, path: string): Promise<Record<string
   }
 }
 
-// Whether the cache-clock mod is showing its one collapsed line: it is
-// turned on in settings, not hidden, not opened out (it keeps both switches
-// in ~/.claude/mods/switches.json), and a turn has ended, which it waits for.
+// Whether the cache-clock mod is set to its one collapsed line: it is turned
+// on in settings, not hidden, not opened out (it keeps both switches in
+// ~/.claude/mods/switches.json).
 async function noteCache($: EngineInterface): Promise<void> {
   const profile = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? ''
   const settings = await readJson($, `${profile}/.claude/settings.json`)
@@ -192,29 +176,56 @@ async function noteCache($: EngineInterface): Promise<void> {
   const on = Object.keys(enabled).some(k => k.startsWith('cache-clock@') && enabled[k] === true)
   const switches = await readJson($, `${profile}/.claude/mods/switches.json`)
   const collapsed = switches['cache-clock:hidden'] !== true && switches['cache-clock:expanded'] !== true
-  // A reply has ended if one ended since this code loaded, or if the session
-  // already holds a conversation, as after a reload partway through.
-  const hasReplied =
-    (await read($, replied)) || ((await $.session.usage().catch(() => undefined))?.context.tokens ?? 0) > 0
-  const want = on && collapsed && hasReplied
+  const want = on && collapsed
   if ((await read($, besideCache)) !== want) await update($, besideCache, () => want)
 }
 
 // The element table a surface draws with; only what the ring uses.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Elements = { Svg?: any }
+type Elements = { Svg?: any; Box: any; Text: any }
 
-// The ring. Drawn in its own frame so the app shows its tooltip, the
-// overlay, when the pointer rests on it; nothing around it moves.
-function ringButton(el: Elements, view: NonNullable<CodexView>) {
-  const { Svg } = el
-  return <Svg source={ring(view)} alt={words(view)} width={RING_PX} height={RING_PX} isInteractive />
+// The ring, with the card its hover opens. A hidden Box inside a keyed one,
+// shown by that one's hover, is what the app lifts out of the band and floats
+// above it, sized to what it holds and kept inside the window. A hover `scope`
+// would turn that off and leave the card cut to the band's one thin line. The
+// app gives a lifted card its own background and padding.
+function dial(el: Elements, view: NonNullable<CodexView>) {
+  const { Svg, Box, Text } = el
+  const limit = (name: string, w: CodexWindow | null) => (
+    <Box flexDirection="column" gap={0.5}>
+      <Box justifyContent="space-between" alignItems="center">
+        <Text size="footnote">{name}</Text>
+        <Text size="body" weight="semibold" tabular>{w ? `${w.used}%` : 'no reading'}</Text>
+      </Box>
+      {w && (
+        <Box width="100%" height={0.3} backgroundColor="promptBorder">
+          <Box width={`${w.used}%`} height={0.3} backgroundColor={tone(w.used)} />
+        </Box>
+      )}
+      {w && w.resets && <Text size="caption" dimColor>{w.resets.replace(/^./, c => c.toUpperCase())}</Text>}
+    </Box>
+  )
+  return (
+    <Box key="codex-ring" flexShrink={0}>
+      <Svg source={ring(view)} alt={words(view)} width={RING_PX} height={RING_PX} />
+      <Box position="absolute" bottom={1} right={0} flexDirection="column" display="none" hover={{ display: 'flex' }}>
+        <Box flexDirection="column" gap={1} width={22}>
+          <Text size="footnote" weight="semibold">Codex usage</Text>
+          {limit('5-hour limit', view.fiveHour)}
+          {limit('Weekly limit', view.week)}
+        </Box>
+      </Box>
+    </Box>
+  )
 }
 
-// cache-clock draws its line only while no turn runs and no survey holds
-// the band; the ring joins that line only while it is there to join.
+// cache-clock draws its line only once its clock has run, while no turn runs
+// and no survey holds the band; the ring joins the line only while it is there.
+// Read while drawing, so the ring moves over the moment the line appears.
 async function sharesLine($: EngineInterface, band: { isWorking: boolean; hasSurvey: boolean }): Promise<boolean> {
-  return !band.isWorking && !band.hasSurvey && (await read($, besideCache))
+  if (band.isWorking || band.hasSurvey || !(await read($, besideCache))) return false
+  const { value } = await $.state.get(cacheTime)
+  return !!value?.lastEnd
 }
 
 export const register: Register = on => {
@@ -237,7 +248,6 @@ export const register: Register = on => {
   // A turn may have run Codex (a skill, a subagent): look again at its end.
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
-    await update($, replied, () => true)
     await refresh($).catch(() => undefined)
     await noteCache($).catch(() => undefined)
     return result
@@ -273,7 +283,7 @@ export const register: Register = on => {
     const { Box } = el
     return (
       <Box flexDirection="column" alignItems="flex-end" width="100%">
-        {ringButton(el, view)}
+        {dial(el, view)}
       </Box>
     )
   })
@@ -287,14 +297,13 @@ export const register: Register = on => {
     const view = await read($, shown)
     if (!view) return theirs
     // Their tree holds the engine's own node, and no Box above that node may
-    // be given a size, so the line and the ring simply sit side by side, with
-    // the card, hidden until the ring is hovered, above them.
+    // be given a size, so the line and the ring simply sit side by side.
     const el = $.ui.resolve(e)
     const { Box } = el
     return (
-      <Box flexDirection="row" alignItems="flex-end" gap={1}>
+      <Box flexDirection="row" alignItems="center" gap={1}>
         {theirs}
-        {ringButton(el, view)}
+        {dial(el, view)}
       </Box>
     )
   })
